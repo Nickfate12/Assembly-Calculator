@@ -61,9 +61,9 @@ Il programma è stato provato con [emu8086](https://emu8086.org/).
 
 Si possono digitare solo le cifre e un `-` iniziale; <kbd>Backspace</kbd> cancella, gli altri tasti vengono ignorati. Le cifre che porterebbero il numero oltre 32767 non vengono accettate.
 
-## ⚠️ Errori segnalati
+## 🛡️ Controlli sugli errori
 
-I risultati stanno in 16 bit, da -32768 a 32767. Il programma mostra un messaggio di errore in questi casi:
+I risultati stanno in 16 bit, da -32768 a 32767. Il programma controlla i casi non validi e avvisa con un messaggio:
 
 - risultato troppo grande (`200 × 200`)
 - divisione per zero
