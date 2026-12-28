@@ -28,7 +28,7 @@ Risultato:
 
 ## ✨ Cosa fa
 
-Lavora solo con **numeri interi**.
+Lavora solo con **numeri interi**: in ingresso da -32767 a 32767.
 
 | Tasto | Operazione | Come calcola il risultato |
 |:---:|---|---|
@@ -36,10 +36,10 @@ Lavora solo con **numeri interi**.
 | 2 | Sottrazione | differenza, anche negativa |
 | 3 | Moltiplicazione | prodotto con segno (`IMUL`) |
 | 4 | Divisione | quoziente intero, il resto viene scartato (`17 / 5 = 3`) |
-| 5 | Radice quadrata | somma di numeri dispari; se non è esatta **arrotonda per eccesso** (`√10 → 4`) |
+| 5 | Radice quadrata | somma di numeri dispari; arrotonda per difetto (`√10 → 3`) |
 | 6 | Radice cubica | prova i cubi in ordine; arrotonda per difetto (`∛26 → 2`) |
-| 7 | Logaritmo | divisioni ripetute per la base |
-| 8 | Potenza | moltiplicazioni ripetute |
+| 7 | Logaritmo | divisioni ripetute per la base; arrotonda per difetto (`log₁₀ 50 → 1`) |
+| 8 | Potenza | moltiplicazioni ripetute; l'esponente non può essere negativo |
 | 9 | Esci | termina il programma |
 
 Dopo il risultato, premi un tasto qualsiasi per tornare al menu.
@@ -57,15 +57,19 @@ Il programma è stato provato con [emu8086](https://emu8086.org/).
 4. Nella finestra dell'emulatore premi **run**.
 5. Scrivi nella finestra *emulator screen*: scegli l'operazione, poi inserisci ogni numero seguito da <kbd>Invio</kbd>.
 
-## ⚠️ Limiti noti
+## ⌨️ Inserimento dei numeri
 
-- **Numeri in ingresso da -255 a 255.** Oltre, il valore riparte da zero senza avvisi (`300` viene letto come `44`).
-- Si possono digitare solo cifre, con un eventuale `-` iniziale: lettere e <kbd>Backspace</kbd> falsano il numero.
-- I risultati stanno in 16 bit (da -32768 a 32767): oltre, sono sbagliati (`200 × 200 → -25536`).
-- La divisione per zero non è gestita e interrompe il programma.
-- La radice quadrata di un numero negativo dà `0`; la radice cubica di un negativo dà un valore senza senso.
-- Il logaritmo con base maggiore di 2 può dare 1 in più (`log₁₀ 50 → 2`). Con argomenti non validi dà `0`.
-- La potenza è sbagliata con esponente `1` o negativo.
+Si possono digitare solo le cifre e un `-` iniziale; <kbd>Backspace</kbd> cancella, gli altri tasti vengono ignorati. Le cifre che porterebbero il numero oltre 32767 non vengono accettate.
+
+## ⚠️ Errori segnalati
+
+I risultati stanno in 16 bit, da -32768 a 32767. Il programma mostra un messaggio di errore in questi casi:
+
+- risultato troppo grande (`200 × 200`)
+- divisione per zero
+- radice quadrata di un numero negativo
+- logaritmo con numero minore o uguale a 0, o base minore di 2
+- potenza con esponente negativo
 
 ## 📁 Struttura
 
@@ -79,8 +83,9 @@ Dentro il sorgente:
 
 | Parte | Contenuto |
 |---|---|
-| `.DATA` | menu, messaggi, caratteri del riquadro e variabili |
+| `.DATA` | menu, messaggi (anche di errore), caratteri del riquadro e variabili |
 | `MENU` e le etichette delle operazioni | ciclo principale: scelta, lettura dei numeri, calcolo |
-| `READ_NUM` | legge un numero da tastiera |
+| `ERR_OVERFLOW`, `ERR_DIV_ZERO`, `ERR_DOMAIN` | messaggi di errore |
+| `READ_NUM` | legge e controlla un numero da tastiera |
 | `CALC_SQRT`, `CALC_CBRT`, `CALC_LOG`, `CALC_POWER` | le operazioni che non hanno un'istruzione dedicata |
 | `SHOW_RESULT`, `PRINT_NUM` | disegnano il riquadro e stampano il numero |

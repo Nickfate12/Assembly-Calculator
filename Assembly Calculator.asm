@@ -37,6 +37,11 @@
     box_middle  DB 186, ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', 186, '$'     
     box_bottom  DB 200, 205, 205, 205, 205, 205, 205, 205, 205, 205, 205, 188, '$'    
 
+    ; Messaggi di errore
+    ovf_msg     DB 0DH, 0AH, 'Errore: risultato troppo grande$'
+    zero_msg    DB 0DH, 0AH, 'Errore: divisione per zero$'
+    dom_msg     DB 0DH, 0AH, 'Errore: valore non valido per questa operazione$'
+
     ; Variabili per memorizzare i numeri
     num1        DW ?    ; Prima variabile per calcoli
     num2        DW ?    ; Seconda variabile per calcoli
@@ -44,6 +49,7 @@
     
     ; Negativo
     is_negative DB 0    ; Flag per numeri negativi
+    digits      DB 0    ; Cifre digitate finora
 
 .CODE           
 MAIN PROC      
@@ -112,7 +118,8 @@ ADDITION:
     
     MOV AX, num1        ; Carica il primo numero
     ADD AX, num2        ; Aggiunge il secondo numero (gestisce automaticamente i segni)
-    MOV result, AX      ; Salva il risultato
+    JO ERR_OVERFLOW     ; Fuori dai 16 bit con segno
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
@@ -131,7 +138,8 @@ SUBTRACTION:
     
     MOV AX, num1        ; Carica il primo numero
     SUB AX, num2        ; Sottrae il secondo numero (gestisce automaticamente i segni)
-    MOV result, AX      ; Salva il risultato
+    JO ERR_OVERFLOW     ; Fuori dai 16 bit con segno
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
@@ -150,7 +158,8 @@ MULTIPLICATION:
     
     MOV AX, num1        ; Carica il primo numero
     IMUL num2           ; Moltiplica per il secondo numero (IMUL gestisce i segni)
-    MOV result, AX      ; Salva il risultato
+    JO ERR_OVERFLOW     ; Il prodotto non sta in AX
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
@@ -167,8 +176,11 @@ DIVISION:
     CALL READ_NUM       ; Legge il divisore
     MOV num2, AX        ; Salva il divisore
     
+    CMP num2, 0         ; Il divisore non puo' essere zero
+    JE ERR_DIV_ZERO
+
     MOV AX, num1        ; Carica il dividendo
-    CWD                 ; Estende il segno in DX:AX per numeri negativi
+CWD                 ; Estende il segno in DX:AX per numeri negativi
     IDIV num2           ; Divide per il divisore (IDIV gestisce i segni)
     MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
@@ -184,7 +196,8 @@ SQUARE_ROOT:
     
     MOV AX, num1        ; Carica il numero
     CALL CALC_SQRT      ; Calcola la radice quadrata
-    MOV result, AX      ; Salva il risultato
+    JC ERR_DOMAIN       ; CF=1: argomento non valido
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
@@ -218,7 +231,8 @@ LOGARITHM:
     MOV AX, num2        ; Carica il numero
     MOV BX, num1        ; Carica la base
     CALL CALC_LOG       ; Calcola il logaritmo
-    MOV result, AX      ; Salva il risultato
+    JC ERR_DOMAIN       ; CF=1: argomento non valido
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
@@ -237,40 +251,106 @@ POWER:
     
     MOV AX, num1        ; Carica la base
     MOV CX, num2        ; Carica l'esponente
+    CMP CX, 0           ; Solo esponenti interi non negativi
+    JL ERR_DOMAIN
     CALL CALC_POWER     ; Calcola la potenza
-    MOV result, AX      ; Salva il risultato
+    JC ERR_OVERFLOW     ; CF=1: risultato troppo grande
+MOV result, AX      ; Salva il risultato
     CALL SHOW_RESULT    
     JMP WAIT_KEY        
 
+ERR_OVERFLOW:
+    LEA DX, ovf_msg
+    JMP SHOW_ERROR
+ERR_DIV_ZERO:
+    LEA DX, zero_msg
+    JMP SHOW_ERROR
+ERR_DOMAIN:
+    LEA DX, dom_msg
+SHOW_ERROR:
+    MOV AH, 9
+    INT 21H             ; Stampa il messaggio di errore
+    JMP WAIT_KEY
+
+; Legge un numero da -32767 a 32767 e lo restituisce in AX.
+; Accetta solo cifre, il '-' iniziale, Backspace e Invio.
 READ_NUM PROC
     XOR BX, BX          ; Azzera BX per il risultato
     MOV is_negative, 0  ; Resetta flag negativo
-    
-    MOV AH, 1           ; Leggi primo carattere
+    MOV digits, 0       ; Nessuna cifra digitata
+
+READ_KEY:
+    MOV AH, 7           ; Legge un tasto senza mostrarlo
     INT 21H
-    
-    CMP AL, '-'         ; Controlla se negativo
-    JNE READ_DIGIT      ; Se non negativo, procedi normalmente
-    MOV is_negative, 1  ; Imposta flag negativo
-    
-    MOV AH, 1           ; Leggi prossimo carattere
-    INT 21H
-    
-READ_DIGIT:
-    CMP AL, 0DH         
+
+    CMP AL, 0DH         ; Invio: fine del numero
     JE END_READ
-    
-    SUB AL, '0'         ; Converte da ASCII a numero
-    MOV CL, AL          ; Salva la cifra in CL
-    MOV AX, 10          ; Prepara per moltiplicare per 10
-    MUL BX              ; Moltiplica il numero precedente per 10
-    ADD AL, CL          ; Aggiunge la nuova cifra
-    MOV BL, AL          ; Salva il nuovo numero
-    
-    MOV AH, 1           ; Leggi prossimo carattere
+    CMP AL, 08H         ; Backspace: cancella
+    JE ERASE
+    CMP AL, '-'         ; Segno meno
+    JE MINUS
+    CMP AL, '0'         ; Tutto quello che non e' una cifra viene ignorato
+    JB READ_KEY
+    CMP AL, '9'
+    JA READ_KEY
+    CMP digits, 5       ; Al massimo 5 cifre
+    JAE READ_KEY
+
+    MOV CL, AL
+    SUB CL, '0'         ; Converte da ASCII a numero
+    XOR CH, CH          ; CX = cifra
+    MOV AX, 10
+    MUL BX              ; DX:AX = numero precedente * 10
+    CMP DX, 0
+    JNE READ_KEY        ; Troppo grande: cifra ignorata
+    ADD AX, CX          ; Aggiunge la nuova cifra
+    JC READ_KEY
+    CMP AX, 32767
+    JA READ_KEY
+    MOV BX, AX          ; Salva il nuovo numero (tutti i 16 bit)
+    INC digits
+
+    MOV DL, CL
+    ADD DL, '0'
+    MOV AH, 2           ; Mostra la cifra accettata
     INT 21H
-    JMP READ_DIGIT      ; Continua a leggere cifre
-    
+    JMP READ_KEY
+
+MINUS:
+    CMP digits, 0       ; Il segno vale solo all'inizio
+    JNE READ_KEY
+    CMP is_negative, 1
+    JE READ_KEY
+    MOV is_negative, 1
+    MOV DL, '-'
+    MOV AH, 2
+    INT 21H
+    JMP READ_KEY
+
+ERASE:
+    CMP digits, 0
+    JE ERASE_SIGN
+    DEC digits
+    MOV AX, BX
+    XOR DX, DX
+    MOV CX, 10
+    DIV CX              ; Toglie l'ultima cifra
+    MOV BX, AX
+    JMP ERASE_CHAR
+ERASE_SIGN:
+    CMP is_negative, 1
+    JNE READ_KEY        ; Niente da cancellare
+    MOV is_negative, 0
+ERASE_CHAR:
+    MOV DL, 08H         ; Indietro, spazio, indietro
+    MOV AH, 2
+    INT 21H
+    MOV DL, ' '
+    INT 21H
+    MOV DL, 08H
+    INT 21H
+    JMP READ_KEY
+
 END_READ:
     MOV AX, BX          ; Sposta il risultato in AX
     CMP is_negative, 1  ; Controlla se negativo
@@ -280,30 +360,36 @@ FINISH:
     RET
 READ_NUM ENDP
 
-CALC_SQRT PROC          
-    PUSH BX             ; Salva lo stato di BX 
+CALC_SQRT PROC
+    CMP AX, 0           ; Niente radice quadrata di un negativo
+    JL SQRT_ERROR
+    PUSH BX             ; Salva lo stato di BX
     PUSH CX             ; Salva lo stato di CX
     PUSH DX             ; Salva lo stato di DX
-    
+
     MOV BX, AX          ; Salva il numero in BX
     MOV AX, 0           ; Inizializza il risultato a 0
     MOV CX, 1           ; Inizializza il contatore dispari
-    
-SQRT_LOOP:              
-    CMP BX, 0           ; Confronta con 0
-    JLE END_SQRT        ; Se <= 0, termina
-    
+
+SQRT_LOOP:
+    CMP BX, CX          ; Resta abbastanza per il prossimo dispari?
+    JB END_SQRT         ; Se no, termina (arrotonda per difetto)
+
     SUB BX, CX          ; Sottrae il numero dispari
     ADD CX, 2           ; Passa al prossimo numero dispari
     INC AX              ; Incrementa il risultato
     JMP SQRT_LOOP       ; Continua il loop
-    
-END_SQRT:               
+
+END_SQRT:
     POP DX              ; Ripristina DX
     POP CX              ; Ripristina CX
     POP BX              ; Ripristina BX
-    RET                 
-CALC_SQRT ENDP          
+    CLC                 ; Nessun errore
+    RET
+SQRT_ERROR:
+    STC                 ; Segnala l'errore
+    RET
+CALC_SQRT ENDP
 
 CALC_CBRT PROC
     PUSH BX             ; Salva lo stato di BX
@@ -311,8 +397,14 @@ CALC_CBRT PROC
     PUSH DX             ; Salva lo stato di DX
     
     MOV BX, AX          ; Salva il numero in BX
+    XOR SI, SI          ; SI = 1 se il numero e' negativo
+    CMP BX, 0
+    JGE CBRT_START
+    NEG BX              ; Calcola sul valore assoluto
+    MOV SI, 1
+CBRT_START:
     MOV AX, 1           ; Inizia da 1 invece che da 0
-    
+
 CBRT_LOOP:
     PUSH AX             ; Salva il valore corrente
     MOV CX, AX          ; CX = n
@@ -328,68 +420,75 @@ CBRT_LOOP:
 END_CBRT:
     POP AX              ; Recupera l'ultimo valore valido
     DEC AX              ; Sottrai 1 per ottenere il risultato corretto
-    
+    CMP SI, 1
+    JNE CBRT_DONE
+    NEG AX              ; La radice di un negativo e' negativa
+CBRT_DONE:
+
     POP DX
     POP CX
     POP BX
     RET
 CALC_CBRT ENDP
 
-CALC_LOG PROC           
-    PUSH BX             ; Salva lo stato di BX
+CALC_LOG PROC
+    CMP AX, 0           ; Il numero deve essere positivo
+    JLE LOG_ERROR
+    CMP BX, 1           ; La base deve essere maggiore di 1
+    JLE LOG_ERROR
     PUSH CX             ; Salva lo stato di CX
     PUSH DX             ; Salva lo stato di DX
-    
-    CMP AX, 0           ; Controlla se il numero = 0
-    JLE LOG_ERROR       ; Se <= 0, va all'errore
-    CMP BX, 1           ; Controlla se la base <= 1
-    JLE LOG_ERROR       ; Se <= 1, va all'errore
-    
-    MOV CX, 0           
-    
-LOG_LOOP:               
-    CMP AX, 1           ; Confronta con 1
-    JLE END_LOG         ; Se <= 1, termina
-    
+
+    MOV CX, 0
+
+LOG_LOOP:
+    CMP AX, BX          ; Ci sta ancora la base?
+    JB END_LOG          ; Se no, termina
+
     XOR DX, DX          ; Azzera DX per la divisione
     DIV BX              ; Divide per la base
     INC CX              ; Incrementa il contatore
-    
-    CMP AX, 0           ; Controlla se il risultato = 0
-    JE END_LOG          ; Se 0, termina
     JMP LOG_LOOP        ; Continua il loop
-    
-LOG_ERROR:              ; Gestione errore
-    MOV CX, 0           ; Imposta risultato a 0
-    
-END_LOG:                
+
+END_LOG:
     MOV AX, CX          ; Sposta il risultato in AX
     POP DX              ; Ripristina DX
     POP CX              ; Ripristina CX
-    POP BX              ; Ripristina BX
-    RET                 
-CALC_LOG ENDP           
+    CLC                 ; Nessun errore
+    RET
+LOG_ERROR:              ; Gestione errore
+    STC
+    RET
+CALC_LOG ENDP
 
-CALC_POWER PROC         
+CALC_POWER PROC
     PUSH BX             ; Salva lo stato di BX
-    
+    PUSH CX             ; Salva lo stato di CX
+    PUSH DX             ; Salva lo stato di DX
+
     MOV BX, AX          ; Salva la base in BX
-    CMP CX, 0           ; Controlla se l'esponente 0
-    JE POWER_ZERO       ; Se 0, va a POWER_ZERO
-    DEC CX              ; Decrementa l'esponente
+    MOV AX, 1           ; Parte da 1 (vale anche per esponente 0)
+    CMP CX, 0
+    JE END_POWER
 
 POWER_LOOP:             ; Loop per calcolare la potenza
-    MUL BX              ; Moltiplica per la base
+    IMUL BX             ; Moltiplica per la base, con segno
+    JO POWER_ERROR      ; Il risultato non sta in 16 bit
     LOOP POWER_LOOP     ; Continua fino a CX > 0
-    JMP END_POWER       
-    
-POWER_ZERO:             ; Caso esponente = 0
-    MOV AX, 1           ; Risultato 1
-    
-END_POWER:              
+
+END_POWER:
+    POP DX
+    POP CX
     POP BX              ; Ripristina BX
-    RET                 
-CALC_POWER ENDP         
+    CLC                 ; Nessun errore
+    RET
+POWER_ERROR:
+    POP DX
+    POP CX
+    POP BX
+    STC
+    RET
+CALC_POWER ENDP
 
 SHOW_RESULT PROC        
     LEA DX, result_msg  
